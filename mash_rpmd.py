@@ -247,6 +247,7 @@ class mash_rpmd( map_rpmd.map_rpmd ):
 
             #Integrate EOM by one time-step
             self.integ.onestep( self, step )
+            self.after_step( step )
 
             #Increase current time
             current_time = init_time + delt * (step+1)
@@ -343,6 +344,14 @@ class mash_rpmd( map_rpmd.map_rpmd ):
         print( '#########################################################' )
         print()
         
+    #####################################################################
+
+    def after_step( self, step ):
+
+        #Hook called right after every integrator step, before the time update and the jump check.
+        #A no-op for MASH; bo_rpmd pins the spin to the lower adiabat here.
+        pass
+
     #####################################################################
 
     def get_timederivs( self ):
