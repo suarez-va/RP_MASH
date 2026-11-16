@@ -154,6 +154,32 @@ def committed(path):
         return set(f['traj_index'][:].tolist()) if 'traj_index' in f else set()
 
 
+# config keys that only say HOW a run is executed: changing them between a run and its resume is fine
+# (as is any `*_scan` list: adding scan points leaves the existing points' own parameters unchanged)
+_ORCHESTRATION = ('n_traj', 'ncores', 'slurm', 'work_dir', 'shard_compression', 'grid_dir')
+
+
+def check_resume(path, attrs):
+    """
+    Refuse to resume into a shard that an earlier run wrote with a DIFFERENT config: its committed
+    rows would be silently kept and mixed with the new ones (the shard keeps its first header).
+    `attrs` are the root attrs this run would write. No-op for a missing or still-empty shard.
+    """
+    if not os.path.isfile(path):
+        return
+    with h5py.File(path, 'r') as f:
+        if 'traj_index' not in f or f['traj_index'].shape[0] == 0 or 'config_json' not in f.attrs:
+            return
+        old = json.loads(f.attrs['config_json'])
+    new = json.loads(attrs['config_json'])
+    diff = [f'{k}: {old.get(k)!r} -> {new.get(k)!r}' for k in sorted(set(old) | set(new))
+            if k not in _ORCHESTRATION and not k.endswith('_scan') and old.get(k) != new.get(k)]
+    if diff:
+        raise ValueError(f'{path} already holds trajectories run with a different config ('
+                         + '; '.join(diff) + '). Delete (or move) the old shard directory to start '
+                         'a new run, or restore the config to resume the old one.')
+
+
 def _is_table(name):
     return _FILE_SHAPES.get(name) == 'table'
 
@@ -327,8 +353,9 @@ def run_shards(cfg, system, run_dir, shards, seed_for_idx, ncores=1, config_path
         plan[s] = {}
         for name, over in points:
             path = shard_path(cfg, roots[name], s)
-            plan[s][name] = (path, {**_shard_attrs({**cfg, **over}, s, n_shards), **extra_attrs},
-                             committed(path))
+            attrs = {**_shard_attrs({**cfg, **over}, s, n_shards), **extra_attrs}
+            check_resume(path, attrs)
+            plan[s][name] = (path, attrs, committed(path))
         done  = set.intersection(*(d for _, _, d in plan[s].values()))
         start, stop = shard_range(cfg, s)
         todo = [i for i in range(start, stop) if i not in done]

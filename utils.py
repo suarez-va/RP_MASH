@@ -374,12 +374,20 @@ def fluctuating_coeffs( delt, beta_p, gamma, omega_k, N, rng=None ):
     #Eq. (A52) noise weight: G_k(omega) = sqrt( 2/(pi beta_p) * J_k(omega)/omega )  (set to 0 at omega = 0)
     ratio = np.divide( Jk, omega_j[np.newaxis,:], out=np.zeros_like(Jk),
                        where=( omega_j[np.newaxis,:] > 0.0 ) )           # (nbds, N+1)
+    #omega -> 0 limit of J_k(omega)/omega: 0 for every mode with omega_k > 0 (J_k vanishes below
+    #omega_k), but gamma for the centroid (omega_k = 0, J_0 = gamma*omega). Dropping it removes the
+    #zero-frequency noise the centroid POSITION responds to most strongly: <x^2> then comes out too
+    #small, badly so once gamma is comparable to the grid spacing dw = 2 pi / Tfluc.
+    ratio[omega_k == 0.0, 0] = gamma
     Gk    = np.sqrt( 2.0 / ( np.pi * beta_p ) * ratio )                  # (nbds, N+1)
 
-    #Frequency-integral trapezoid weight sqrt(dw), halved at the two endpoints j = 0 and j = N (Eq. A58)
+    #Frequency-integral trapezoid weight: every interior frequency carries the variance G^2 dw (its
+    #cos and sin terms together), and the two endpoints j = 0 and j = N half of that, G^2 dw/2. At
+    #the endpoints only the cos term exists (sin(i j pi/N) = 0 for j = 0 and j = N), so its amplitude
+    #weight is sqrt(dw/2) -- sqrt(dw)/2 would give the endpoints a variance of only G^2 dw/4.
     weight    = np.full( N + 1, np.sqrt(dw) )
-    weight[0] = np.sqrt(dw) / 2
-    weight[N] = np.sqrt(dw) / 2
+    weight[0] = np.sqrt(dw / 2)
+    weight[N] = np.sqrt(dw / 2)
 
     #Independent unit-Gaussian noise, one draw per (mode, frequency) so the fluctuating forces of
     #different normal modes are uncorrelated (each mode has its own bath / spectral density).

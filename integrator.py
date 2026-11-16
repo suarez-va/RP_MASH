@@ -121,8 +121,10 @@ class integrator():
             else:
                 self.memP = np.zeros( (map_rpmd.nbds, map_rpmd.nnuc, self.Nmem), dtype=np.float64 )
             self.memK = utils.friction_kernel( np.arange( self.Nmem ) * self.delt, gamma, self.nm_freq )
-            #self.memK[:, 0] = 2 * gamma / self.delt - gamma * self.nm_freq
-            self.memK[:, 0] = 2 * (gamma / self.delt - gamma * self.nm_freq)
+            #t = 0 entry = full lag-0 kernel, 2*gamma*delta(t) discretized (2*gamma/delt) plus the
+            #continuous K(0) = -gamma*omega_k. vv_outer_gle applies it with the trapezoid half-weight
+            #(delt^2/4 = (delt/2) * (delt/2)), i.e. an instantaneous friction gamma + delt*K(0)/2
+            self.memK[:, 0] = 2 * gamma / self.delt - gamma * self.nm_freq
 
             #Fluctuating force noise coefficients, drawn from the seeded GLE stream (falls back to the
             #global RNG when the object carries no seed, i.e. legacy / directly-built integrators).
@@ -673,7 +675,10 @@ class integrator():
 
         #Update nuclear momentum by 1/2 a time-step
         if( map_rpmd.langevin == 'generalized' and (step == None or np.round(delt/self.delt, 9)) == 1.0 ):
-            self.nucP_nm *= (1.0 - delt * (self.gamma + self.delt * self.memK[:,0,None]) / (2 * map_rpmd.mass[None,:]))
+            #lag 0 is the end point of the memory integral: trapezoid half-weight on delt*K(0). A full
+            #weight removes too much of the (negative) K(0) = -gamma*omega_k from the friction and
+            #overheats the internal modes, by tens of percent once omega_k*delt ~ 0.02
+            self.nucP_nm *= (1.0 - delt * (self.gamma + 0.5 * self.delt * self.memK[:,0,None]) / (2 * map_rpmd.mass[None,:]))
             self.nucP_nm += 0.5 * delt * (self.Fdiss + self.Ffluc)
         self.nucP_nm += 0.5 * delt * self.d_nucP_nm
 
@@ -746,7 +751,7 @@ class integrator():
             self.Fdiss = -1 / map_rpmd.mass[None,:] * np.sum(self.memK[:,None,1:] * self.memP[:,:,1:][:,:,::-1], axis=2) * self.delt
             self.Ffluc = self.Ffluci[:, (step+1) % (2*self.Nfluc)][:,None]
             self.nucP_nm += 0.5 * delt * (self.Fdiss + self.Ffluc)
-            self.nucP_nm *= 1/(1.0 + delt * (self.gamma + self.delt * self.memK[:,0,None]) / (2 * map_rpmd.mass[None,:]))
+            self.nucP_nm *= 1/(1.0 + delt * (self.gamma + 0.5 * self.delt * self.memK[:,0,None]) / (2 * map_rpmd.mass[None,:]))
             self.memP = np.roll( self.memP, -1, axis=2 ); self.memP[:,:,-1] = self.nucP_nm
         for i in range( map_rpmd.nnuc ):
             map_rpmd.nucP[:,i] = normal_mode.normal_mode_to_real( self.nucP_nm[:,i] )
@@ -1405,7 +1410,7 @@ def _magnus_step( delt, probe, pin_sign, sz_sign,
     if( gle and ( not has_step or np.abs( delt / delt_ref - 1.0 ) < 5e-10 ) ):
         for k in range( nb ):
             for j in range( nn ):
-                nP[k,j] *= ( 1.0 - delt * ( gamma + delt_ref * memK[k,0] ) / ( 2 * mass[j] ) )
+                nP[k,j] *= ( 1.0 - delt * ( gamma + 0.5 * delt_ref * memK[k,0] ) / ( 2 * mass[j] ) )
                 nP[k,j] += 0.5 * delt * ( Fdiss[k,j] + Ffluc[k,j] )
     #Update nuclear momentum and position by 1/2 a time-step (cayley)
     for k in range( nb ):
@@ -1503,7 +1508,7 @@ def _magnus_step( delt, probe, pin_sign, sz_sign,
                 Fdiss[k,j] = -1 / mass[j] * acc * delt_ref
                 Ffluc[k,j] = Ffluci[k, (step+1) % per]
                 nP[k,j] += 0.5 * delt * ( Fdiss[k,j] + Ffluc[k,j] )
-                nP[k,j] *= 1 / ( 1.0 + delt * ( gamma + delt_ref * memK[k,0] ) / ( 2 * mass[j] ) )
+                nP[k,j] *= 1 / ( 1.0 + delt * ( gamma + 0.5 * delt_ref * memK[k,0] ) / ( 2 * mass[j] ) )
                 for l in range( nmem - 1 ):
                     memP[k,j,l] = memP[k,j,l+1]
                 memP[k,j,nmem-1] = nP[k,j]
