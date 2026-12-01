@@ -50,6 +50,8 @@ is overwritten by the next append. On (re)start a task skips every trajectory al
 traj_index (with scan points: in the traj_index of every point; a trajectory cut off between points
 is rerun and appended only to the points still missing it), so resubmitting the same submit_grid.sh after a timeout picks up where it stopped. A
 trajectory that raises is reported and left out; the task exits non-zero at the end.
+Raising shard_size (more trajectories per shard) is NOT a plain resume -- check_resume refuses it --
+but `python -m workflow.regrow` relabels an existing base_seed=None run so that it becomes one.
 
 Analysis: the shards ARE the dataset. Analysis scripts read them directly and in parallel with
 workflow.reduce (a map-reduce: each worker process reads whole shards and returns partial sums), as
