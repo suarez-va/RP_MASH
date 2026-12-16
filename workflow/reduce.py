@@ -176,13 +176,22 @@ from collections import namedtuple
 Unit = namedtuple('Unit', 'file lo hi complete committed')
 
 
-def plan_units(path, unit_rows=1000):
+def plan_units(path, unit_rows=1000, max_units=None):
     """
     Split `path` (a shard directory or a data.hdf) into units of at most unit_rows rows of one
     file, in trajectory order (files sorted by smallest index, rows in file order).
+
+    max_units caps the number of units -- and so of cached partial files, which a cluster's file
+    quota limits -- by raising the unit size to ceil(total rows / max_units) when unit_rows would
+    give more. Units never span files, so a big run ends up with one unit per shard. A run small
+    enough for unit_rows keeps exactly unit_rows (and its existing cache).
     """
+    plan = shard_plan(path)
+    if max_units:
+        total = sum(int(ti.size) for _, ti, _ in plan)
+        unit_rows = max(int(unit_rows), -(-total // int(max_units)))
     out = []
-    for p, ti, _ in shard_plan(path):
+    for p, ti, _ in plan:
         try:
             with open_readonly(p) as f:
                 if 'idx_start' in f.attrs:
